@@ -1,0 +1,78 @@
+name: Build OCCT for private smoke tests
+
+on:
+  push:
+    branches: [OCCT-793]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and package OCCT Foundation Classes
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/occt-install"
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DINSTALL_DIR="$prefix" \
+            -DINSTALL_DIR_LAYOUT=Unix \
+            -DINSTALL_DIR_INCLUDE=include/opencascade \
+            -DINSTALL_DIR_LIB=lib \
+            -DBUILD_MODULE_FoundationClasses=ON \
+            -DBUILD_MODULE_ModelingData=OFF \
+            -DBUILD_MODULE_ModelingAlgorithms=OFF \
+            -DBUILD_MODULE_Visualization=OFF \
+            -DBUILD_MODULE_ApplicationFramework=OFF \
+            -DBUILD_MODULE_DataExchange=OFF \
+            -DBUILD_MODULE_DETools=OFF \
+            -DBUILD_MODULE_Draw=OFF
+          cmake --build build --parallel 4
+          cmake --install build
+          git rev-parse HEAD > "$prefix/occt-commit.txt"
+          tar -C "$prefix" -czf "$RUNNER_TEMP/occt-linux-x64.tar.gz" .
+
+      - name: Upload OCCT installation
+        id: upload
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: occt-foundation-linux-x64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/occt-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  dispatch:
+    needs: build
+    if: ${{ !cancelled() && github.ref == 'refs/heads/OCCT-793' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    environment: occt-private-dispatch
+    steps:
+      - name: Start the private test workflow
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.OCCT_DISPATCH_TOKEN }}
+          OCCT_SHA: ${{ github.sha }}
+          PUBLIC_RUN_ID: ${{ github.run_id }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          gh api --method POST \
+            repos/cherish9051-cloud/occt-private-tests/actions/workflows/regression.yml/dispatches \
+            -f ref=main \
+            -f "inputs[occt_sha]=$OCCT_SHA" \
+            -f "inputs[public_run_id]=$PUBLIC_RUN_ID" \
+            -f "inputs[artifact_id]=$ARTIFACT_ID" \
+            -f "inputs[build_result]=$BUILD_RESULT" > /dev/null
