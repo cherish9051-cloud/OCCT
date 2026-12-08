@@ -1,4 +1,4 @@
-name: Build OCCT for private smoke tests
+name: Build OCCT for private regression tests
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -19,19 +19,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and package OCCT Foundation Classes
+      - name: Build and package OCCT modeling modules
         shell: bash
         run: |
           prefix="$RUNNER_TEMP/occt-install"
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_USE_PCH=ON \
             -DINSTALL_DIR="$prefix" \
             -DINSTALL_DIR_LAYOUT=Unix \
             -DINSTALL_DIR_INCLUDE=include/opencascade \
             -DINSTALL_DIR_LIB=lib \
             -DBUILD_MODULE_FoundationClasses=ON \
-            -DBUILD_MODULE_ModelingData=OFF \
-            -DBUILD_MODULE_ModelingAlgorithms=OFF \
+            -DBUILD_MODULE_ModelingData=ON \
+            -DBUILD_MODULE_ModelingAlgorithms=ON \
             -DBUILD_MODULE_Visualization=OFF \
             -DBUILD_MODULE_ApplicationFramework=OFF \
             -DBUILD_MODULE_DataExchange=OFF \
@@ -46,7 +47,7 @@ jobs:
         id: upload
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: occt-foundation-linux-x64-${{ github.run_attempt }}
+          name: occt-modeling-linux-x64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/occt-linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 3
@@ -70,7 +71,7 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
         run: |
           gh api --method POST \
-            repos/cherish9051-cloud/occt-private-tests/actions/workflows/regression.yml/dispatches \
+            repos/cherish9051-cloud/czyKernel-tests/actions/workflows/regression.yml/dispatches \
             -f ref=main \
             -f "inputs[occt_sha]=$OCCT_SHA" \
             -f "inputs[public_run_id]=$PUBLIC_RUN_ID" \
